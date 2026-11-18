@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# Nunca versionar sesiones, cookies ni capturas de exploración
+.sii-redcapital/
+capturas/
+*.cookies.json
+.env
