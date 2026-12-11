@@ -14,6 +14,8 @@ export const HOSTS = {
   portalApi: 'https://www4.sii.cl',
   /** CGIs antiguos de boletas de honorarios. */
   bheCgi: 'https://loa.sii.cl/cgi_IMT',
+  /** Registro de cesiones (RPETC) y CGIs de DTE antiguos. */
+  rtc: 'https://palena.sii.cl',
 } as const;
 
 export const LOGIN_HOST = 'zeusr.sii.cl';

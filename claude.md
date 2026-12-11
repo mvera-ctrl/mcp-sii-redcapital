@@ -1,0 +1,43 @@
+# claude.md — memoria operativa de mcp-sii-redcapital
+
+## 1. Contexto general
+- **Qué es:** servidor MCP **de solo consulta** contra el SII para Tesorería de RedCapital (RUT 76400275-K).
+- **Tecnologías:** Node ≥ 20, TypeScript 5.9, `@modelcontextprotocol/sdk`, `zod`, `playwright-core` (Edge, solo para el login www2 y para imprimir PDF).
+- **Objetivo:** que Claude consulte F24, RCV, DTE, BHE, F29 y cesiones (RPETC) sin que nadie entre al portal, y sin poder emitir, declarar, pagar, ceder ni eliminar nada.
+
+## 2. Decisiones técnicas
+- **Solo lectura:** ninguna herramienta llama rutas de escritura del SII. En el RPETC solo se usa `RTCCertMas.cgi` (consulta + certificado). Quedan fuera envío AEC, anotación de cobranza y revocación.
+- **Certificado de cesión vía "Consulta masiva" (`RTCCertMas.cgi`) y no vía `RTCObtCertif.html`:** el formulario individual exige conocer la fecha de cesión exacta. El flujo masivo busca por rango de fechas y entrega el `idCesion` (`chk`), así que basta con RUT emisor + folio.
+- **Paso 2 reenvía los `hidden` que devuelve el SII** en vez de hardcodearlos (`STEP=2`, `TIPOCERT=2`, `TIPOCONSULTA`, `DESDE`, `HASTA`, `RUT1`, `RUT2`), para que siga funcionando si el CGI agrega campos.
+- **PDF con Edge headless (playwright-core):** la dependencia ya existía para el login www2, así que no se agregó ninguna nueva. Se guarda también el HTML con `<base href>` para que carguen el logo y el timbre.
+- **Rango por defecto 90 días y rol cesionario:** es el caso típico de RedCapital como factoring.
+- Descartado: scrapear con el navegador (frágil y lento). El CGI es HTML clásico y acepta la sesión HTTP clásica.
+
+## 3. Flujos y arquitectura
+- `src/herramientas.ts`: registro único de herramientas (MCP + CLI `consultar`).
+- `src/auth/login.ts`: sesión clásica por HTTP (cookies en `%USERPROFILE%\.sii-redcapital`). Sirve para www4, loa y palena.
+- `src/auth/www2.ts`: sesión www2 (F24), login interactivo con reCAPTCHA.
+- `src/modulos/*.ts`: un módulo por servicio. `rtc.ts` = cesiones/RPETC.
+- **Contrato RPETC (`https://palena.sii.cl/cgi_rtc/RTC/RTCCertMas.cgi`, POST form):**
+  - Paso 1: `STEP=1`, `RUTQ=<rut sesión con guion>`, `TIPOCONSULTA` 0 deudor / 1 cedente / 2 cesionario, `DESDE`/`HASTA` `DDMMAAAA`, `RUT1` cedente, `RUT2` cesionario.
+  - Respuesta: tabla "Consulta Masiva de Cesiones"; fila = `chk(idCesion)`, cedente, cesionario, deudor, fecha cesión, monto cesión, emisor, tipo doc, folio, fecha emisión, monto documento.
+  - Paso 2: hidden del paso 1 + `chk=<idCesion>` (repetible) → "CERTIFICADO DE ANOTACIÓN EN EL REGISTRO", con `Folio N° : <n>` y una tabla de 8 columnas (emisor, tipo, folio, fecha doc, monto doc, fecha inicio, fecha últ. vencim., monto cedido).
+  - Observado en vivo el 2026-12-11 con folio 185 de 78068783-5 (cesión del 10-12-2026, $1.428.000) → certificado N° 223810946.
+
+## 4. Errores y soluciones
+- **Git no instalado en el equipo:** se instaló con `winget install Git.Git`.
+- **Clonar el repo privado desde Claude Code falla ("terminal prompts disabled"):** se arregló con `GIT_TERMINAL_PROMPT=1`, `GCM_INTERACTIVE=always` y `GCM_GITHUB_AUTHMODES=browser`, que fuerzan el login por navegador de Git Credential Manager.
+- **La extensión Claude in Chrome bloquea los resultados de JS en palena ("Cookie/query string data"):** el contrato se leyó con `read_page`, con capturas y bajando el JS estático `rtc/RTC/js/cesiones_validaciones.js`.
+
+## 5. Convenciones y reglas
+- Código, nombres y mensajes en español. Funciones en camelCase y archivos por servicio en `src/modulos/`.
+- Hosts solo en `src/config.ts` (`HOSTS`).
+- Comentarios de 1-2 líneas con el por qué; las fechas, el contrato y la bitácora van en este archivo o en el README.
+- Ramas `feature/…`, `fix/…`; PR hacia `main`. El merge lo hace la dueña del repo.
+
+## 6. Pendientes
+- **Probar en vivo `sii_cesion_listar` y `sii_cesion_certificado` con la sesión del MCP** (`npm run login`). El parser se escribió a partir del DOM observado en el navegador, no del HTML crudo del CGI.
+- Riesgo: el certificado lleva folio propio, así que cada llamada genera un certificado nuevo en el SII. Esto no afecta la cesión.
+- Riesgo: `npm audit` reporta una vulnerabilidad crítica en `cross-spawn` (dependencia indirecta); evaluar `npm audit fix`.
+- Mejora: el README usa la ruta `C:\Users\Meme\...`; parametrizarla.
+- Mejora: certificado masivo (varios folios en un solo certificado) y `sii_cesion_aec` (descargar el AEC XML).
