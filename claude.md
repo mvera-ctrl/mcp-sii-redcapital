@@ -29,6 +29,8 @@
 - **Clonar el repo privado desde Claude Code falla ("terminal prompts disabled"):** se arregló con `GIT_TERMINAL_PROMPT=1`, `GCM_INTERACTIVE=always` y `GCM_GITHUB_AUTHMODES=browser`, que fuerzan el login por navegador de Git Credential Manager.
 - **La extensión Claude in Chrome bloquea los resultados de JS en palena ("Cookie/query string data"):** el contrato se leyó con `read_page`, con capturas y bajando el JS estático `rtc/RTC/js/cesiones_validaciones.js`.
 
+- **Vulnerabilidad crítica en `cross-spawn` 7.0.x** (inyección de comandos en Windows; dependencia indirecta de `@modelcontextprotocol/sdk`): se corrigió con `npm audit fix`, que la subió a 7.1.2 en `package-lock.json`. `npm audit` queda en 0.
+
 ## 5. Convenciones y reglas
 - Código, nombres y mensajes en español. Funciones en camelCase y archivos por servicio en `src/modulos/`.
 - Hosts solo en `src/config.ts` (`HOSTS`).
@@ -38,6 +40,5 @@
 ## 6. Pendientes
 - **Probar en vivo `sii_cesion_listar` y `sii_cesion_certificado` con la sesión del MCP** (`npm run login`). El parser se escribió a partir del DOM observado en el navegador, no del HTML crudo del CGI.
 - Riesgo: el certificado lleva folio propio, así que cada llamada genera un certificado nuevo en el SII. Esto no afecta la cesión.
-- Riesgo: `npm audit` reporta una vulnerabilidad crítica en `cross-spawn` (dependencia indirecta); evaluar `npm audit fix`.
 - Mejora: el README usa la ruta `C:\Users\Meme\...`; parametrizarla.
 - Mejora: certificado masivo (varios folios en un solo certificado) y `sii_cesion_aec` (descargar el AEC XML).
