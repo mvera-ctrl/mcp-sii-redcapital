@@ -22,13 +22,17 @@
   - Paso 1: `STEP=1`, `RUTQ=<rut sesión con guion>`, `TIPOCONSULTA` 0 deudor / 1 cedente / 2 cesionario, `DESDE`/`HASTA` `DDMMAAAA`, `RUT1` cedente, `RUT2` cesionario.
   - Respuesta: tabla "Consulta Masiva de Cesiones"; fila = `chk(idCesion)`, cedente, cesionario, deudor, fecha cesión, monto cesión, emisor, tipo doc, folio, fecha emisión, monto documento.
   - Paso 2: hidden del paso 1 + `chk=<idCesion>` (repetible) → "CERTIFICADO DE ANOTACIÓN EN EL REGISTRO", con `Folio N° : <n>` y una tabla de 8 columnas (emisor, tipo, folio, fecha doc, monto doc, fecha inicio, fecha últ. vencim., monto cedido).
-  - Observado en vivo el 2026-12-11 con folio 185 de 78068783-5 (cesión del 10-12-2026, $1.428.000) → certificado N° 223810946.
+  - Observado en vivo el 2026-12-11 con folio 185 de 78068783-5 (cesión del 10-12-2026, $1.428.000) → certificado N° 223810946 (portal).
+  - **Validado con el MCP el 2026-12-11:** `sii_cesion_listar` devolvió los folios 183, 184 y 185 del cedente 78068783-5; `sii_cesion_certificado` del folio 185 generó el certificado N° 223811124 (HTML + PDF con logo y timbre). La sesión clásica sirve para palena sin pasos extra.
+  - En el certificado, `#pasos` ("Paso 3 de 3") y `#noprint` (Imprimir/Volver/Cerrar) se ocultan en el archivo.
+  - El "N�" del domicilio del cesionario viene así desde el SII (también se ve en el portal); no es un error de decodificación nuestro.
 
 ## 4. Errores y soluciones
 - **Git no instalado en el equipo:** se instaló con `winget install Git.Git`.
 - **Clonar el repo privado desde Claude Code falla ("terminal prompts disabled"):** se arregló con `GIT_TERMINAL_PROMPT=1`, `GCM_INTERACTIVE=always` y `GCM_GITHUB_AUTHMODES=browser`, que fuerzan el login por navegador de Git Credential Manager.
 - **La extensión Claude in Chrome bloquea los resultados de JS en palena ("Cookie/query string data"):** el contrato se leyó con `read_page`, con capturas y bajando el JS estático `rtc/RTC/js/cesiones_validaciones.js`.
-
+- **`npm run login` falla en PowerShell ("la ejecución de scripts está deshabilitada"):** la política de ejecución bloquea `npm.ps1`. No se cambió la política: se usa `node dist/cli.js login` o `npm.cmd ...`.
+- **JSON con rutas con espacios en `consultar` desde PowerShell 5.1:** las comillas se rompen al pasar el argumento a node. Se resuelve con `--%` (stop-parsing) y `/` en la ruta.
 - **Vulnerabilidad crítica en `cross-spawn` 7.0.x** (inyección de comandos en Windows; dependencia indirecta de `@modelcontextprotocol/sdk`): se corrigió con `npm audit fix`, que la subió a 7.1.2 en `package-lock.json`. `npm audit` queda en 0.
 
 ## 5. Convenciones y reglas
@@ -38,7 +42,7 @@
 - Ramas `feature/…`, `fix/…`; PR hacia `main`. El merge lo hace la dueña del repo.
 
 ## 6. Pendientes
-- **Probar en vivo `sii_cesion_listar` y `sii_cesion_certificado` con la sesión del MCP** (`npm run login`). El parser se escribió a partir del DOM observado en el navegador, no del HTML crudo del CGI.
+- Probar `rol: cedente` y `rol: deudor` (solo se validó cesionario).
 - Riesgo: el certificado lleva folio propio, así que cada llamada genera un certificado nuevo en el SII. Esto no afecta la cesión.
 - Mejora: el README usa la ruta `C:\Users\Meme\...`; parametrizarla.
 - Mejora: certificado masivo (varios folios en un solo certificado) y `sii_cesion_aec` (descargar el AEC XML).

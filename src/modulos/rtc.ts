@@ -208,11 +208,11 @@ export async function certificadoCesion(s: SiiSession, rutSesion: Rut, p: Pedido
   return { encontrado: true, cesiones: elegidas, certificado: cert, archivos: { html: rutaHtml, pdf: rutaPdf } };
 }
 
-/** HTML autónomo: <base> para que carguen logo y timbre, y sin los botones Imprimir/Volver/Cerrar. */
+/** HTML autónomo: <base> para que carguen logo y timbre; oculta "Paso 3 de 3" (#pasos) e Imprimir/Volver/Cerrar (#noprint). */
 function paraArchivo(html: string): string {
   const extra =
     `<base href="${HOSTS.rtc}/cgi_rtc/RTC/">` +
-    '<meta charset="utf-8"><style>input[type=button],button,a[href^="javascript"],.noprint{display:none!important}</style>';
+    '<meta charset="utf-8"><style>input[type=button],button,#pasos,#noprint,.noprint{display:none!important}</style>';
   const limpio = html.replace(/<meta[^>]*charset[^>]*>/gi, '');
   return /<head[^>]*>/i.test(limpio) ? limpio.replace(/<head[^>]*>/i, (h) => h + extra) : extra + limpio;
 }
