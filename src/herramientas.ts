@@ -14,6 +14,7 @@ import { buscarDte, listarDte } from './modulos/dte.js';
 import { f24Detalle, f24Historial, f24Pdf, f24PorFolio, f24PorPeriodo } from './modulos/f24.js';
 import { f29Estado, f29Propuesta } from './modulos/f29.js';
 import { rcvDetalle, rcvResumen } from './modulos/rcv.js';
+import { certificadoCesion, listarCesiones, type RolCesion } from './modulos/rtc.js';
 
 export interface Herramienta {
   nombre: string;
@@ -34,6 +35,27 @@ const filtrosF24 = {
     .describe('Estado exacto: Vigente, Por Pagar, Pago Rechazado, Rechazado por pago inconcluso, Rechazado pago inconcluso, etc.'),
   texto: z.string().optional().describe('Busca en la descripción: N° de pagaré (ej. CRE-000123-F), RUT o nombre del deudor'),
 };
+const fechaIsoArg = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida: usa AAAA-MM-DD');
+const hoyIso = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' });
+const haceDias = (n: number) =>
+  new Date(Date.now() - n * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' });
+const filtroCesiones = {
+  rol: z
+    .enum(['cesionario', 'cedente', 'deudor'])
+    .default('cesionario')
+    .describe('Rol de la empresa de la sesión: cesionario (adquirió la factura, caso factoring), cedente o deudor'),
+  desde: fechaIsoArg.optional().describe('Fecha de cesión desde, AAAA-MM-DD. Por defecto, hace 90 días.'),
+  hasta: fechaIsoArg.optional().describe('Fecha de cesión hasta, AAAA-MM-DD. Por defecto, hoy.'),
+  rutCedente: z.string().optional().describe('Filtra por RUT del cedente (quien cedió la factura)'),
+  rutCesionario: z.string().optional().describe('Filtra por RUT del cesionario'),
+};
+const filtroCesionesDe = (a: Record<string, unknown>) => ({
+  rol: (a['rol'] as RolCesion | undefined) ?? 'cesionario',
+  desde: (a['desde'] as string | undefined) ?? haceDias(90),
+  hasta: (a['hasta'] as string | undefined) ?? hoyIso(),
+  ...(a['rutCedente'] ? { rutCedente: String(a['rutCedente']) } : {}),
+  ...(a['rutCesionario'] ? { rutCesionario: String(a['rutCesionario']) } : {}),
+});
 const filtroDe = (a: Record<string, unknown>) => ({
   ...(a['estado'] ? { estado: String(a['estado']) } : {}),
   ...(a['texto'] ? { texto: String(a['texto']) } : {}),
@@ -196,6 +218,42 @@ export const HERRAMIENTAS: Herramienta[] = [
         Number(a['tipoDoc']),
         Number(a['folio']),
       );
+    },
+  },
+
+  // --- Cesiones (RPETC) --------------------------------------------------------------------
+  {
+    nombre: 'sii_cesion_listar',
+    descripcion:
+      'Lista las cesiones de facturas anotadas en el Registro Público Electrónico de Transferencia de Créditos (RPETC) en un rango de fechas de cesión: cedente, cesionario, deudor, fecha y monto de cesión, emisor, tipo, folio, fecha y monto del documento. Por defecto rol cesionario y últimos 90 días. Sesión clásica.',
+    entrada: { ...filtroCesiones },
+    ejecutar: async (a) => {
+      const { sesion, rut } = await abrirSesion();
+      return listarCesiones(sesion, rut, filtroCesionesDe(a));
+    },
+  },
+  {
+    nombre: 'sii_cesion_certificado',
+    descripcion:
+      'Obtiene el "Certificado de Anotación en el Registro" (certificado de cesión) de una factura por RUT emisor y folio. Busca la cesión en el rango de fechas de cesión (por defecto últimos 90 días), genera el certificado en el SII y lo guarda como HTML y PDF. Devuelve el folio del certificado, los documentos certificados y las rutas. Es una consulta: no anota ni modifica cesiones. Sesión clásica.',
+    entrada: {
+      rutEmisor: z.string().describe('RUT del emisor de la factura, ej. 78068783-5'),
+      folio: z.number().int().positive().describe('Folio de la factura'),
+      tipoDocumento: z.string().optional().describe('Texto del tipo, ej. "FACTURA ELECTRONICA", si hay folios repetidos entre tipos'),
+      ...filtroCesiones,
+      carpeta: z.string().optional().describe('Carpeta destino. Por defecto, una carpeta temporal.'),
+      pdf: z.boolean().default(true).describe('Además del HTML, genera PDF con Edge headless'),
+    },
+    ejecutar: async (a) => {
+      const { sesion, rut } = await abrirSesion();
+      return certificadoCesion(sesion, rut, {
+        ...filtroCesionesDe(a),
+        rutEmisor: String(a['rutEmisor']),
+        folio: Number(a['folio']),
+        ...(a['tipoDocumento'] ? { tipoDocumento: String(a['tipoDocumento']) } : {}),
+        carpeta: (a['carpeta'] as string | undefined) ?? join(tmpdir(), 'sii-cesiones'),
+        pdf: a['pdf'] !== false,
+      });
     },
   },
 
