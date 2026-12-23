@@ -6,11 +6,11 @@
 - **Objetivo:** que Claude consulte F24, RCV, DTE, BHE, F29 y cesiones (RPETC) sin que nadie entre al portal, y sin poder emitir, declarar, pagar, ceder ni eliminar nada.
 
 ## 2. Decisiones técnicas
-- **Solo lectura:** ninguna herramienta llama rutas de escritura del SII. En el RPETC solo se usa `RTCCertMas.cgi` (consulta + certificado). Quedan fuera envío AEC, anotación de cobranza y revocación.
-- **Certificado de cesión vía "Consulta masiva" (`RTCCertMas.cgi`) y no vía `RTCObtCertif.html`:** el formulario individual exige conocer la fecha de cesión exacta. El flujo masivo busca por rango de fechas y entrega el `idCesion` (`chk`), así que basta con RUT emisor + folio.
-- **Paso 2 reenvía los `hidden` que devuelve el SII** en vez de hardcodearlos (`STEP=2`, `TIPOCERT=2`, `TIPOCONSULTA`, `DESDE`, `HASTA`, `RUT1`, `RUT2`), para que siga funcionando si el CGI agrega campos.
+- **Solo lectura:** ninguna herramienta llama rutas de escritura del SII. En el RPETC solo se usan `RTCCertMas.cgi` (listar) y `RTCObtCertif.cgi` (certificado). Quedan fuera envío AEC, anotación de cobranza y revocación.
+- **Certificado siempre por el formulario individual (`RTCObtCertif.html`):** es el modelo que usa Tesorería (deudor, vigencia y dos tablas etiqueta/valor). Reemplaza al certificado de "Consulta masiva", que tiene otro formato. Como el formulario exige la fecha de cesión, `RTCCertMas.cgi` se usa solo para ubicarla; sigue bastando con RUT emisor + folio.
+- **Sin `rol`, el certificado busca como cesionario y como cedente:** RedCapital recibe la cesión del cliente y después cede a la Bolsa de Productos. Se genera un certificado por cada día de cesión encontrado.
 - **PDF con Edge headless (playwright-core):** la dependencia ya existía para el login www2, así que no se agregó ninguna nueva. Se guarda también el HTML con `<base href>` para que carguen el logo y el timbre.
-- **Rango por defecto 90 días y rol cesionario:** es el caso típico de RedCapital como factoring.
+- **Rango por defecto 90 días;** `sii_cesion_listar` usa rol cesionario por defecto.
 - Descartado: scrapear con el navegador (frágil y lento). El CGI es HTML clásico y acepta la sesión HTTP clásica.
 
 ## 3. Flujos y arquitectura
@@ -21,10 +21,10 @@
 - **Contrato RPETC (`https://palena.sii.cl/cgi_rtc/RTC/RTCCertMas.cgi`, POST form):**
   - Paso 1: `STEP=1`, `RUTQ=<rut sesión con guion>`, `TIPOCONSULTA` 0 deudor / 1 cedente / 2 cesionario, `DESDE`/`HASTA` `DDMMAAAA`, `RUT1` cedente, `RUT2` cesionario.
   - Respuesta: tabla "Consulta Masiva de Cesiones"; fila = `chk(idCesion)`, cedente, cesionario, deudor, fecha cesión, monto cesión, emisor, tipo doc, folio, fecha emisión, monto documento.
-  - Paso 2: hidden del paso 1 + `chk=<idCesion>` (repetible) → "CERTIFICADO DE ANOTACIÓN EN EL REGISTRO", con `Folio N° : <n>` y una tabla de 8 columnas (emisor, tipo, folio, fecha doc, monto doc, fecha inicio, fecha últ. vencim., monto cedido).
-  - Observado en vivo el 2026-12-11 con folio 185 de 78068783-5 (cesión del 10-12-2026, $1.428.000) → certificado N° 223810946 (portal).
-  - **Validado con el MCP el 2026-12-11:** `sii_cesion_listar` devolvió los folios 183, 184 y 185 del cedente 78068783-5; `sii_cesion_certificado` del folio 185 generó el certificado N° 223811124 (HTML + PDF con logo y timbre). La sesión clásica sirve para palena sin pasos extra.
-  - En el certificado, `#pasos` ("Paso 3 de 3") y `#noprint` (Imprimir/Volver/Cerrar) se ocultan en el archivo.
+  - **Certificado:** `GET /cgi_rtc/RTC/RTCObtCertif.cgi` con `R1=1`, `rut_emisor`, `dv_emisor`, `tipo_docto` (33 factura, 34 exenta, 46 compra, 43 liquidación), `folio`, `fecha1=<fecha cesión AAAA-MM-DD>`, `clave` y `fecha2` vacíos.
+  - Los montos vienen como `FormateDinero('N')` en un script. Los errores llegan como HTTP 200 con un `alert(...)`.
+  - El SII solo certifica la cesión **vigente**: si la factura se volvió a ceder, responde "La cesion no se encuentra vigente" para la anterior, y esa tampoco sale en la lista.
+  - Validado en vivo el 2026-12-23: folio 124 de 77779696-8 (cedente RedCapital, cesionario Bolsa) → certificado N° 24776320, el mismo número que entregó el portal; folio 185 de 78068783-5 → N° 24779920; y un caso con RedCapital como cesionario.
   - El "N�" del domicilio del cesionario viene así desde el SII (también se ve en el portal); no es un error de decodificación nuestro.
 
 ## 4. Errores y soluciones
@@ -35,6 +35,8 @@
 - **JSON con rutas con espacios en `consultar` desde PowerShell 5.1:** las comillas se rompen al pasar el argumento a node. Se resuelve con `--%` (stop-parsing) y `/` en la ruta.
 - **Vulnerabilidad crítica en `cross-spawn` 7.0.x** (inyección de comandos en Windows; dependencia indirecta de `@modelcontextprotocol/sdk`): se corrigió con `npm audit fix`, que la subió a 7.1.2 en `package-lock.json`. `npm audit` queda en 0.
 
+- **PDF con la primera página en blanco:** el certificado es una sola tabla que no se corta y no cabía en la hoja carta. Se ajusta la escala según el alto del contenido, y se ocultan los enlaces Imprimir/Cerrar.
+
 ## 5. Convenciones y reglas
 - Código, nombres y mensajes en español. Funciones en camelCase y archivos por servicio en `src/modulos/`.
 - Hosts solo en `src/config.ts` (`HOSTS`).
@@ -42,7 +44,7 @@
 - Ramas `feature/…`, `fix/…`; PR hacia `main`. El merge lo hace la dueña del repo.
 
 ## 6. Pendientes
-- Probar `rol: cedente` y `rol: deudor` (solo se validó cesionario).
-- Riesgo: el certificado lleva folio propio, así que cada llamada genera un certificado nuevo en el SII. Esto no afecta la cesión.
+- Probar `rol: deudor` y los tipos 34, 43 y 46 (solo se validó factura electrónica).
+- Riesgo: el SII identifica la cesión por documento + día. Si hay dos el mismo día entrega un solo certificado; la herramienta lo advierte.
 - Mejora: el README usa la ruta `C:\Users\Meme\...`; parametrizarla.
-- Mejora: certificado masivo (varios folios en un solo certificado) y `sii_cesion_aec` (descargar el AEC XML).
+- Mejora: `sii_cesion_aec` (descargar el AEC XML).

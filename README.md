@@ -21,7 +21,7 @@ No emite, no declara, no paga y no elimina nada. Ninguna herramienta llama a rut
 | `sii_bhe_mes` / `sii_bhe_anual` | Boletas de honorarios recibidas o emitidas | clásica |
 | `sii_f29_estado` / `sii_f29_propuesta` | F29: declaraciones presentadas y propuesta del SII | clásica |
 | `sii_cesion_listar` | Cesiones anotadas en el RPETC en un rango de fechas (rol cesionario, cedente o deudor) | clásica |
-| `sii_cesion_certificado` | Certificado de Anotación en el Registro (certificado de cesión) de una factura por RUT emisor + folio; guarda HTML y PDF | clásica |
+| `sii_cesion_certificado` | Certificado de Anotación en el Registro individual (formulario `RTCObtCertif`) de una factura por RUT emisor + folio; guarda HTML y PDF | clásica |
 
 ## Las dos sesiones (y por qué el F24 necesita una ventana)
 
@@ -81,14 +81,15 @@ Fila del historial (observada en vivo 2026-11-18): `id` (identificador para deta
 `fechaEmision` ("DD-MM-AAAA HH:MM"), `acciones` (qué habilita el portal), `fechaVencimientoCupon`,
 `rectificadas`.
 
-## Contrato de cesiones / RPETC (observado en vivo, 2026-12-11)
+## Contrato de cesiones / RPETC (observado en vivo, 2026-12-23)
 
-Mismo flujo que el portal "Consulta de Cesiones para la obtención de Certificados", con la sesión clásica:
+Con la sesión clásica:
 
 - `POST https://palena.sii.cl/cgi_rtc/RTC/RTCCertMas.cgi` con `STEP=1`, `RUTQ=<rut sesión>`,
   `TIPOCONSULTA` (0 deudor, 1 cedente, 2 cesionario), `DESDE`/`HASTA` (`DDMMAAAA`), `RUT1` (cedente), `RUT2` (cesionario)
   → tabla de cesiones; cada fila trae `<input name="chk" value="<idCesion>">`.
-- Mismo CGI con los `hidden` de esa respuesta (`STEP=2`, `TIPOCERT`, ...) + `chk=<idCesion>` → certificado HTML con "Folio N°".
+- `GET https://palena.sii.cl/cgi_rtc/RTC/RTCObtCertif.cgi` con `R1=1`, `rut_emisor`, `dv_emisor`, `tipo_docto`, `folio`
+  y `fecha1` (fecha de cesión `AAAA-MM-DD`, sacada de la tabla anterior) → certificado individual con "Folio N°".
 
 Generar el certificado es una consulta: no anota, cede ni revoca cesiones. El PDF se imprime con Edge headless
 (`playwright-core`, igual que el login www2).

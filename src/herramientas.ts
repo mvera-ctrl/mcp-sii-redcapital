@@ -235,19 +235,25 @@ export const HERRAMIENTAS: Herramienta[] = [
   {
     nombre: 'sii_cesion_certificado',
     descripcion:
-      'Obtiene el "Certificado de Anotación en el Registro" (certificado de cesión) de una factura por RUT emisor y folio. Busca la cesión en el rango de fechas de cesión (por defecto últimos 90 días), genera el certificado en el SII y lo guarda como HTML y PDF. Devuelve el folio del certificado, los documentos certificados y las rutas. Es una consulta: no anota ni modifica cesiones. Sesión clásica.',
+      'Obtiene el "Certificado de Anotación en el Registro" individual (formulario RTCObtCertif del SII) de una factura por RUT emisor y folio. Ubica la fecha de cesión en el rango (por defecto últimos 90 días; como cesionario y cedente si no se indica rol) y guarda un certificado por cesión en HTML y PDF. Devuelve folio del certificado, sus datos y las rutas. Es una consulta: no anota ni modifica cesiones. Sesión clásica.',
     entrada: {
       rutEmisor: z.string().describe('RUT del emisor de la factura, ej. 78068783-5'),
       folio: z.number().int().positive().describe('Folio de la factura'),
       tipoDocumento: z.string().optional().describe('Texto del tipo, ej. "FACTURA ELECTRONICA", si hay folios repetidos entre tipos'),
       ...filtroCesiones,
+      rol: z
+        .enum(['cesionario', 'cedente', 'deudor'])
+        .optional()
+        .describe('Rol de la empresa de la sesión. Si se omite, busca como cesionario y como cedente.'),
       carpeta: z.string().optional().describe('Carpeta destino. Por defecto, una carpeta temporal.'),
       pdf: z.boolean().default(true).describe('Además del HTML, genera PDF con Edge headless'),
     },
     ejecutar: async (a) => {
       const { sesion, rut } = await abrirSesion();
+      const { rol: _rol, ...filtro } = filtroCesionesDe(a);
       return certificadoCesion(sesion, rut, {
-        ...filtroCesionesDe(a),
+        ...filtro,
+        ...(a['rol'] ? { rol: a['rol'] as RolCesion } : {}),
         rutEmisor: String(a['rutEmisor']),
         folio: Number(a['folio']),
         ...(a['tipoDocumento'] ? { tipoDocumento: String(a['tipoDocumento']) } : {}),
